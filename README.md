@@ -1,115 +1,211 @@
-# 🌫️ Pearls AQI Predictor
+<div align="center">
 
-**An end-to-end air quality prediction system** that fetches live pollution and weather data for three Pakistani cities, stores it in a feature store, trains two separate machine learning models (one for right-now predictions, one for 3-day forecasts), and serves both through a live public dashboard — fully automated on a schedule via GitHub Actions.
+<img src="assets/banner.svg" alt="Pearls AQI Predictor" width="100%"/>
 
-> Built as part of the **10Pearls Shine Internship Program** (Data Science track) · Aug 2026
+<br/>
 
-[![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](https://www.python.org/downloads/)
-[![Streamlit](https://img.shields.io/badge/dashboard-Streamlit-FF4B4B.svg)](https://streamlit.io)
-[![Hopsworks](https://img.shields.io/badge/feature%20store-Hopsworks-1EB182.svg)](https://www.hopsworks.ai)
+[![Live Dashboard](https://img.shields.io/badge/%F0%9F%9A%80%20Live%20Dashboard-Open%20App-10B981?style=for-the-badge)](https://pearlsaqipredictorbk.streamlit.app)
+
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white)
+![Streamlit](https://img.shields.io/badge/Streamlit-Dashboard-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-Models-F7931E?style=flat-square&logo=scikitlearn&logoColor=white)
+![Hopsworks](https://img.shields.io/badge/Hopsworks-Feature%20Store%20%2B%20Registry-1EB182?style=flat-square)
+![SHAP](https://img.shields.io/badge/SHAP-Explainability-7C3AED?style=flat-square)
+![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-Automated-2088FF?style=flat-square&logo=githubactions&logoColor=white)
+
+**An end-to-end machine learning system that collects air pollution data every hour,
+stores it in a cloud feature store, retrains models every day and serves live predictions
+and 3-day forecasts on a public dashboard.**
+
+[**Live demo**](https://pearlsaqipredictorbk.streamlit.app) &nbsp;·&nbsp;
+[How it works](#-how-it-works) &nbsp;·&nbsp;
+[Two models](#-why-two-separate-models) &nbsp;·&nbsp;
+[Results](#-results) &nbsp;·&nbsp;
+[Run it yourself](#-run-it-yourself)
+
+</div>
+
+<br/>
 
 ---
 
-## 🌐 Live Demo
+## ✨ Highlights
 
-**🔗 [pearlsaqipredictorbk.streamlit.app](https://pearlsaqipredictorbk.streamlit.app)**
+|  |  |
+|---|---|
+| 🌫️ **Live AQI** | Current air quality for **Sukkur, Karachi and Lahore**, calculated with the US EPA breakpoint formula |
+| 🔮 **3-day forecast** | Separate models for **24h, 48h and 72h** ahead |
+| 🧠 **Explainable** | **SHAP** charts show *why* the model predicted a number, not just what it predicted |
+| ☁️ **Cloud MLOps** | Features in the **Hopsworks Feature Store**, models in the **Hopsworks Model Registry** |
+| 🤖 **Fully automated** | **GitHub Actions** collects data hourly and retrains daily, with no manual steps |
+| 🛡️ **No data leakage** | The "current AQI" model is never allowed to see AQI as an input (explained below) |
 
-Shows current AQI and a 3-day forecast for Sukkur, Karachi, and Lahore, pulling live from the Hopsworks feature store and model registry on every load — not a static demo or cached screenshot.
+<br/>
 
----
+## 🧭 How it works
 
-## 📊 Dashboard
+```mermaid
+flowchart LR
+    A[("🌐 OpenWeather API<br/>pollution + weather")] -->|every hour| B["⚙️ Feature pipeline<br/>GitHub Actions"]
+    B -->|AQI + features| C[("🗄️ Hopsworks<br/>Feature Store")]
+    C -->|every day| D["🏋️ Training pipeline<br/>GitHub Actions"]
+    D -->|4 models| E[("📦 Hopsworks<br/>Model Registry")]
+    C --> F["📊 Streamlit dashboard"]
+    E --> F
+    F --> G(["👤 Public users"])
 
-<img width="1797" height="827" alt="dashboard" src="https://github.com/user-attachments/assets/a5fa5385-f067-4e52-a169-8856bd87fbe5" />
-
----
-
-## 🏗️ Architecture
-
-### Data Flow
-
+    style A fill:#0f172a,stroke:#38bdf8,color:#e2e8f0
+    style B fill:#0f172a,stroke:#2088ff,color:#e2e8f0
+    style C fill:#052e2b,stroke:#10b981,color:#e2e8f0
+    style D fill:#0f172a,stroke:#2088ff,color:#e2e8f0
+    style E fill:#052e2b,stroke:#10b981,color:#e2e8f0
+    style F fill:#2a0f12,stroke:#ff4b4b,color:#e2e8f0
+    style G fill:#1e1b4b,stroke:#818cf8,color:#e2e8f0
 ```
-OpenWeather API (pollution + weather)
-            │
-            ▼
-    Feature Pipeline (hourly)  ──┐
-    Backfill (one-time, ~2yrs)   │
-            │                    │
-            ▼                    │
-   Hopsworks Feature Store  ◄────┘
-   (feature group: aqi_features)
-            │
-    ┌───────┴────────┐
-    ▼                ▼
-train_current.py  train_forecast.py
-(no AQI as input)  (24h/48h/72h models)
-    │                │
-    └───────┬────────┘
-            ▼
-  Hopsworks Model Registry
-  (aqi_model_current, aqi_model_24h/48h/72h)
-            │
-            ▼
-    Streamlit Dashboard
-   (fetches data + models
-    from Hopsworks live)
-            │
-            ▼
-      🌐 Public Internet
-  pearlsaqipredictorbk.streamlit.app
-```
 
-GitHub Actions runs the feature pipeline every hour and the training pipeline once a day, so the whole system keeps itself current without manual intervention.
-
-### How It Works
-
-1. **Feature pipeline** (`src/feature_pipeline.py`) calls the OpenWeather Air Pollution and Weather APIs every hour for Sukkur, Karachi, and Lahore, computes AQI using the US EPA breakpoint formula, and pushes the result to the Hopsworks feature store.
-2. **Backfill** (`src/backfill.py`) pulled about 2 years of historical pollution data in 30-day chunks (pushed to Hopsworks chunk-by-chunk, not as one giant batch, because the free-tier compute couldn't materialize 50,000+ rows in a single job).
-3. **Two training scripts** read from the Hopsworks feature store:
-   - `train_current.py` trains a model that predicts AQI from live pollutant/weather readings only — it never sees AQI as an input, since AQI is itself derived from those readings.
-   - `train_forecast.py` trains three separate models (24h/48h/72h ahead), using past AQI values (lag features, rolling averages) as legitimate time-series inputs, with a **time-based** train/test split so the model never trains on data from after the test period.
-4. Both scripts save the best model (Ridge Regression or Random Forest, whichever scores lower RMSE) to the **Hopsworks Model Registry**, alongside a local `.pkl` backup.
-5. **GitHub Actions** runs the feature pipeline hourly and the training pipeline daily.
-6. **Streamlit dashboard** (`app.py`) loads the latest data and models directly from Hopsworks on every page load (falling back to the local backup only if Hopsworks is briefly unreachable), and renders current AQI, pollutant breakdowns, trends, and the 3-day forecast.
-
----
-
-## ✅ Model Evaluation
-
-Every forecast model is compared against a **naive baseline** (assume AQI doesn't change from right now) — if a trained model can't beat that, it isn't adding real value.
-
-| Horizon | Naive RMSE | Best model | Best RMSE | Improvement vs. naive |
-|---|---|---|---|---|
-| 24h | 69.1 | Random Forest | 51.2 | ~26% |
-| 48h | 72.2 | Random Forest | 52.2 | ~28% |
-| 72h | 71.8 | Random Forest | 52.4 | ~27% |
-
-A consistent ~26-28% error reduction across all three horizons, on a real held-out test set split by time (not randomly), is the evidence that these models generalize rather than overfit to one lucky split.
-
----
-
-## 🛠️ Tech Stack
-
-| Layer | Technology | Purpose |
+| Step | What happens | File |
 |---|---|---|
-| **Data source** | OpenWeather Air Pollution API + Weather API | Live pollutant and weather readings |
-| **Feature store** | Hopsworks | Central, versioned source of truth for features |
-| **Model registry** | Hopsworks Model Registry | Stores trained models with metrics |
-| **Model training** | scikit-learn (Ridge Regression, Random Forest) | Two model families compared per task |
-| **Automation** | GitHub Actions | Hourly feature pipeline, daily training pipeline |
-| **Dashboard** | Streamlit + Plotly | Live public dashboard |
-| **Deployment** | Streamlit Community Cloud | Free hosting, auto-redeploys on push |
+| **1. Collect** | Fetches live pollution and weather data for each city | `src/fetch.py`, `src/feature_pipeline.py` |
+| **2. Backfill** | One-time load of about **2 years** of historical pollution data | `src/backfill.py` |
+| **3. Engineer** | Computes AQI, time features, lag and rolling features | `src/feature_engineering.py` |
+| **4. Store** | Pushes features to Hopsworks in small chunks | `src/hopsworks_client.py` |
+| **5. Train** | Trains the current-AQI model and the 24h / 48h / 72h models | `src/train_current.py`, `src/train_forecast.py` |
+| **6. Register** | Saves every model to the Hopsworks Model Registry | `src/train_*.py` |
+| **7. Serve** | Dashboard loads the latest data and models | `app.py` |
+| **8. Automate** | Runs steps 1 and 5 on a schedule | `.github/workflows/` |
 
----
+<br/>
 
-## 🚀 Quick Start (Local Development)
+## 🎯 Why two separate models?
 
-### Prerequisites
+This is the most important design decision in the project.
 
-- Python 3.11+ (3.13 has a known incompatibility with one Hopsworks dependency on some hosts — see [Engineering Decisions](#-engineering-decisions))
-- Free API keys: [OpenWeather](https://openweathermap.org/api), [Hopsworks](https://www.hopsworks.ai)
+<table>
+<tr>
+<th width="50%">🟢 Current AQI model</th>
+<th width="50%">🔵 3-day forecast models</th>
+</tr>
+<tr>
+<td valign="top">
 
-### Setup
+**Question:** *What is the AQI right now, given today's readings?*
+
+**Inputs:** PM2.5, PM10, CO, NO, NO₂, O₃, SO₂, NH₃, temperature, humidity, pressure, wind speed
+
+**AQI is never an input.** AQI is calculated *from* these pollutants, so feeding it in would be circular: the model would just be copying the answer.
+
+**Split:** random train/test split, because each row is an independent snapshot.
+
+</td>
+<td valign="top">
+
+**Question:** *What will the AQI be in 24, 48 and 72 hours?*
+
+**Inputs:** current pollutants, hour/day/month, **past AQI** (1h, 3h and 24h ago), 6-hour rolling average, rate of change, city
+
+**Past AQI is allowed.** It comes from *before* the moment being predicted, so the model never sees the answer. This is normal time-series forecasting, not leakage.
+
+**Split:** time-based, so the model never trains on the future.
+
+</td>
+</tr>
+</table>
+
+<br/>
+
+## 📊 Results
+
+Numbers from the latest training run shown on the dashboard. They refresh every day when the models retrain.
+
+| Model | Algorithm | RMSE | MAE | R² |
+|---|---|---:|---:|---:|
+| **Current AQI** | Ridge Regression | 17.2 | 13.2 | 0.936 |
+| **Tomorrow (24h)** | Random Forest | 51.7 | 22.6 | 0.170 |
+| **Day 2 (48h)** | Random Forest | 52.7 | 24.7 | 0.140 |
+| **Day 3 (72h)** | Random Forest | 53.4 | 25.7 | 0.113 |
+
+Each forecast model is also compared with a **naive baseline** ("the AQI will not change from right now"). In my evaluation runs the Random Forest got about **26-28% lower RMSE** than that baseline at all three horizons, measured on a held-out test set split by time, not randomly.
+
+**How to read this honestly**
+
+- The **current-AQI model is strong** because today's pollutant readings carry most of the information about today's AQI.
+- The **forecast models are harder**, and their R² is modest. Air quality depends on future wind, rain and local events, and the free OpenWeather plan gives no future weather. They beat the naive baseline, but they are not perfect forecasters, and accuracy drops the further ahead they look.
+- Adding future weather forecasts is the most promising next step (see the [Roadmap](#-roadmap)).
+
+<br/>
+
+## 🖥️ The dashboard
+
+- **Air quality right now:** a card per city with colour-coded AQI, PM2.5/PM10 and how old the reading is
+- **City detail:** AQI gauge, six pollutant tiles, weather tiles and health advice for the current level
+- **3-day forecast:** Today, Tomorrow, Day 2 and Day 3 cards with the change vs today, plus a chart of the last 3 days and the forecast
+- **Why this prediction?** (SHAP): a plain-English summary, feature importance, a beeswarm of how feature values change the forecast, and a waterfall for the selected city
+- **Correlation heatmap:** which pollutants move with AQI
+- **Trends and comparison:** daily pollutant trends and all three cities side by side
+- **Freshness:** a "Live / Data may be delayed" badge and a **Refresh data** button
+
+<!-- Add your own screenshot here after deploying:
+<p align="center"><img src="assets/dashboard.png" alt="Dashboard screenshot" width="90%"/></p>
+-->
+
+### AQI scale used
+
+| AQI | Level | |
+|---|---|---|
+| 0 - 50 | Good | 🟢 |
+| 50 - 100 | Moderate | 🟡 |
+| 100 - 150 | Unhealthy for Sensitive Groups | 🟠 |
+| 150 - 200 | Unhealthy | 🔴 |
+| 200 - 300 | Very Unhealthy | 🟣 |
+| 300+ | Hazardous | 🟤 |
+
+<br/>
+
+## 🧱 Tech stack
+
+| Layer | Tools |
+|---|---|
+| Language | Python 3.11 |
+| Data source | OpenWeather Air Pollution and Weather APIs |
+| Data and ML | pandas, NumPy, scikit-learn (Ridge, Random Forest) |
+| Feature store and model registry | Hopsworks |
+| Explainability | SHAP |
+| Dashboard | Streamlit, Plotly |
+| Automation | GitHub Actions (scheduled workflows and secrets) |
+| Hosting | Streamlit Community Cloud |
+
+<br/>
+
+## 📁 Project structure
+
+```text
+aqi_predictor/
+├── app.py                      # Streamlit dashboard
+├── requirements.txt
+├── .streamlit/
+│   └── config.toml             # dark theme
+├── .github/workflows/
+│   ├── feature_pipeline.yml    # hourly: collect and store features
+│   └── train_pipeline.yml      # daily: retrain and register models
+├── src/
+│   ├── config.py               # cities, keys, paths
+│   ├── fetch.py                # OpenWeather API calls
+│   ├── feature_engineering.py  # AQI formula, lag and rolling features
+│   ├── feature_pipeline.py     # hourly collection script
+│   ├── backfill.py             # one-time historical load
+│   ├── hopsworks_client.py     # feature store + model registry
+│   ├── train_current.py        # current AQI model
+│   └── train_forecast.py       # 24h / 48h / 72h models
+├── data/                       # local backup of the feature data
+├── models/                     # local backup of the trained models
+└── assets/                     # README images
+```
+
+<br/>
+
+## 🚀 Run it yourself
+
+**1. Clone and install**
 
 ```bash
 git clone https://github.com/BharatKumar292/aqi_predictor.git
@@ -117,138 +213,93 @@ cd aqi_predictor
 pip install -r requirements.txt
 ```
 
-Create a `.env` file:
-```
-OPENWEATHER_API_KEY=your_key_here
-HOPSWORKS_API_KEY=your_key_here
+**2. Add your keys** in a `.env` file in the project root
+
+```env
+OPENWEATHER_API_KEY=your_openweather_key
+HOPSWORKS_API_KEY=your_hopsworks_key
 ```
 
-### Run the pipeline
+> When creating the Hopsworks API key, select **all scopes**. A key without the right scopes fails with a misleading error (see the challenges table below).
+
+**3. Run the pipeline**
 
 ```bash
 python -m src.feature_pipeline    # fetch current data
-python -m src.backfill            # pull ~2 years of history (one-time)
+python -m src.backfill            # load ~2 years of history (run once)
 python -m src.train_current       # train the current-AQI model
-python -m src.train_forecast      # train the 3 forecast models
-streamlit run app.py              # launch the dashboard
+python -m src.train_forecast      # train the 24h / 48h / 72h models
+streamlit run app.py              # open the dashboard
 ```
 
----
+**4. Automate it** (optional)
 
-## 🔄 Automation (GitHub Actions)
+1. Push the project to your own GitHub repository.
+2. Go to *Settings → Secrets and variables → Actions* and add `OPENWEATHER_API_KEY` and `HOPSWORKS_API_KEY`.
+3. Open the *Actions* tab and run each workflow once manually to confirm it works.
 
-Two scheduled workflows in `.github/workflows/`:
+**5. Deploy** (optional)
 
-| Workflow | Schedule | What it does |
+On [Streamlit Community Cloud](https://streamlit.io/cloud), create an app from the repo, choose **Python 3.11** under *Advanced settings*, and add `HOPSWORKS_API_KEY` under *Secrets*.
+
+<br/>
+
+## 🛠️ Engineering decisions and challenges
+
+Problems I hit while building this, and what fixed them.
+
+| Problem | Cause | Fix |
 |---|---|---|
-| `feature_pipeline.yml` | Every hour | Fetches fresh data, commits it back to the repo, pushes to Hopsworks |
-| `train_pipeline.yml` | Once a day | Retrains all 4 models, commits updated `.pkl` files, registers new versions in Hopsworks |
+| `WinError 3` when connecting to Hopsworks | Windows had no `C:\tmp` folder | Create the folder before login |
+| Misleading `error_code` exception | The API key was missing scopes (HTTP 403) | Regenerate the key with all scopes |
+| `delta library is not installed` | The default time-travel format needed an extra library | Set `time_travel_format="HUDI"` |
+| Hopsworks insert failed | Free-tier jobs choke on one huge batch of ~50,000 rows | Insert in small chunks of roughly 700 rows |
+| "Features are not compatible" | Backfilled rows had no weather columns | Always add the missing columns (as empty) before inserting |
+| Model upload rejected | R² was `NaN`, which JSON cannot store | Replace `NaN` with `0.0` for the upload only |
+| AQI showed "Unknown" | Gaps in the AQI ranges (`50` to `51`) | Made the ranges continuous |
+| Dashboard crashed loading models | It always loaded version 1, which had an old format | Load the latest version and check its format |
+| Browser tab froze | 50,000+ points in one chart | Resample to daily averages |
+| Streamlit Cloud: `No module named 'imp'` | Python 3.13 removed `imp`, which an old dependency still uses | Pin the app to Python 3.11 |
+| Dashboard data went stale | The GitHub secret held an old API key (HTTP 401) | Updated the secret with the current key |
+| SHAP chart showed a broken image | `shap.summary_plot` draws on its own figure, not on an empty one | Rebuilt the SHAP charts in Plotly |
 
-Both use `OPENWEATHER_API_KEY` and `HOPSWORKS_API_KEY` stored as GitHub Secrets — never committed to the repository.
+**Design choices worth knowing**
 
----
+- **Time-based split for forecasts.** Randomly splitting time-series data would let the model peek at the future.
+- **Hopsworks is the source of truth.** The dashboard reads features and models from Hopsworks. Every Hopsworks call fails safely, and a local backup file is only a safety net for short outages.
+- **Own AQI calculation.** AQI is computed from PM2.5 and PM10 with the EPA formula instead of using OpenWeather's built-in 1-5 index, which is too coarse.
+- **Pinned dependencies.** `hopsworks` and `confluent-kafka` are pinned so Streamlit Cloud does not spend minutes resolving versions.
 
-## 📁 Project Structure
+<br/>
 
-```
-aqi_predictor/
-├── .github/
-│   └── workflows/
-│       ├── feature_pipeline.yml     # hourly automation
-│       └── train_pipeline.yml       # daily automation
-├── .streamlit/
-│   └── config.toml                  # dashboard theme
-├── src/
-│   ├── config.py                    # cities, API keys, file paths
-│   ├── fetch.py                     # OpenWeather API calls
-│   ├── feature_engineering.py       # AQI formula, feature lists, leakage-safe split
-│   ├── feature_pipeline.py          # hourly data collection
-│   ├── backfill.py                  # historical data collection
-│   ├── hopsworks_client.py          # feature store / model registry connection
-│   ├── train_current.py             # current-AQI model
-│   └── train_forecast.py            # 24h/48h/72h forecast models
-├── data/
-│   └── aqi_features.csv             # local backup of the feature store
-├── models/
-│   └── *.pkl                        # local backup of trained models
-├── app.py                           # Streamlit dashboard
-├── requirements.txt
-├── screenshots/
-│   └── *.png                        # images of dashboard and aqi model training  
-├── AQI_Project_Report.pdf           # final report of project           
-└── README.md
-```
+## ⚠️ Known limitations
 
----
+- OpenWeather's free plan returns historical **weather** for only about a week, while historical **pollution** goes back years. Backfilled rows therefore have pollutant columns but no weather, so the current-AQI model trains on the smaller set of rows that have both.
+- The forecast does not use real future weather (that needs a paid API), so it relies on recent AQI patterns, and accuracy drops with distance.
+- Only three cities are tracked, and AQI is calculated from PM2.5 and PM10.
 
-## Model Details Screenshot
+<br/>
 
-<img width="1728" height="825" alt="image" src="https://github.com/user-attachments/assets/39c49857-7f19-4ab4-9f17-a8fe6b8bb0ed" />
+## 🗺️ Roadmap
 
-### Note: if shap explainabiltiy doesn't show on dashboard directly, it is there on dashboard, click arrow below the model details.
+- [x] SHAP explanations for the forecast model
+- [ ] Add future weather forecasts as forecast-model inputs
+- [ ] Try gradient boosting (LightGBM / XGBoost) and compare with Random Forest
+- [ ] Add more Pakistani cities
+- [ ] Email or SMS alerts when AQI crosses a threshold
+- [ ] Track model error over time to detect drift
+- [ ] Add automated tests for the feature engineering and prediction code
 
---- 
-
-## 🔧 Engineering Decisions
-
-### Why two separate models instead of one?
-
-AQI is calculated FROM pollutant readings (see `compute_aqi()` in `feature_engineering.py`), so a model that predicts AQI from live readings must never see AQI itself as an input — that would be circular. But a model forecasting AQI days ahead legitimately needs past AQI values as features, since that's normal time-series forecasting. Trying to force one model to do both jobs either introduces leakage or throws away useful signal, so the project uses two: `train_current.py` (no AQI input) and `train_forecast.py` (AQI lag features allowed).
-
-### Why a time-based split for forecasting but a random split for the current-AQI model?
-
-The forecast models predict the future, so training on data from after the test period (which a random split can accidentally do) lets the model "see" outcomes it shouldn't have access to yet. The current-AQI model isn't predicting anything in time — each row is an independent snapshot — so a random split is fine there.
-
-### Why HUDI instead of the Hopsworks default (Delta) for the feature group?
-
-The default `time_travel_format` needed the `delta` Python library, which isn't installed by default and adds a heavy dependency. Explicitly setting `time_travel_format="HUDI"` avoided that extra install without losing any functionality this project needs.
-
-### Why does the backfill script push data in small chunks instead of one batch?
-
-The first attempt pushed all ~50,000 backfilled rows to Hopsworks in a single insert. The free-tier compute couldn't materialize a batch that large — the background job kept failing. Splitting the backfill into 30-day chunks (~700 rows each) and pushing incrementally matched what already worked reliably for the hourly pipeline's small pushes.
-
----
-
-## 🧠 What I Learned
-
-### Real debugging stories from building this
-
-**Windows couldn't find `/tmp`.** The Hopsworks client library assumes a Unix-style `/tmp` directory exists for storing connection certificates. On Windows, that path doesn't exist by default, so login failed with `WinError 3`. Fixed by creating the folder ahead of time on Windows specifically, while leaving Linux/Mac (and GitHub Actions) untouched since `/tmp` already exists there.
-
-**A cryptic `AttributeError` was actually a permissions problem.** Login failed with `'Response' object has no attribute 'error_code'` — a confusing internal library bug. The real cause, found by reading the full traceback, was an API key created without the "Serving" scope enabled, which triggered a 403 that the library's own error-handling code didn't parse correctly. Recreating the key with full scopes fixed it immediately — the visible error and the actual cause were two different things.
-
-**A single NaN value can silently kill a whole upload.** Registering a model with only a handful of training rows meant R² was mathematically undefined (`NaN`) for one horizon. Hopsworks stores metrics as JSON, and JSON doesn't support NaN — the model registration failed with an obscure Jackson parser error. Fixed by sanitizing metrics (replacing NaN with 0.0) before sending them, while keeping the real value in the local backup file.
-
-**A boundary gap in a lookup table caused an "Unknown" label.** The AQI category ranges were defined as `(0,50), (51,100), (101,150)...` — any fractional prediction between 50 and 51 fell into neither range and defaulted to "Unknown." Fixed by making the ranges continuous: `(0,50), (50,100), (100,150)...`.
-
-**A stale model version, not a stale dataset, caused a dashboard crash.** After fixing the training scripts to save a full payload (model + feature list) instead of a bare model object, the dashboard still crashed — because it was hardcoded to load Hopsworks model **version 1**, which had been created by the old code before the fix. Loading the latest version dynamically (`max(versions, key=lambda m: m.version)`) instead of a hardcoded number solved it.
-
-**Weather columns existing in one place but not another caused a schema mismatch.** Historical backfilled rows never had weather data (only live/hourly rows do), but after a local file reset, the local CSV briefly lost the weather columns entirely rather than having them empty — causing a `KeyError` at training time. Fixed by explicitly ensuring those columns always exist (filled with `None` when missing) before saving locally, not just before pushing to Hopsworks.
-
-**Python 3.13 broke a Hopsworks dependency on deployment.** The dashboard deployed fine locally but failed on Streamlit Community Cloud with `ModuleNotFoundError: No module named 'imp'` — a module removed in Python 3.13 that an old Hopsworks dependency (`avro`) still imports. Pinning the deployment to Python 3.11 in Streamlit Cloud's advanced settings fixed it, since the local machine had happened to have a prebuilt wheel available that the cloud build server didn't.
-
-### Concepts internalized
-
-- **Data leakage isn't just about train/test splitting** — using a feature that's derived from (or too similar to) the target is leakage too, even with a perfect split.
-- **A naive baseline is the real judge of a forecasting model** — RMSE alone means nothing without something to compare it to.
-- **Free-tier cloud services have real, undocumented limits** — batch size, compute timeouts, and dependency mismatches all showed up in practice and needed workarounds, not just retries.
-- **Reading the full traceback matters more than the top-line error message** — several of the bugs above looked unrelated to their actual cause until the full stack trace was read carefully.
-
----
-
-## 📈 Future Improvements
-
-- [ ] Add a real weather **forecast** API (not just past weather) as a model input for the 3-day predictions
-- [ ] Try XGBoost or a simple LSTM and compare against Ridge/Random Forest
-- [ ] Let the hourly pipeline keep growing the dataset and retrain on a larger history
-- [ ] Add SHAP-based explanations for individual predictions
-- [ ] Add automated tests for the feature engineering and prediction functions
-
----
+<br/>
 
 ## 👤 Author
 
-**Bharat Kumar**
-10Pearls Shine Internship Program — Data Science Track
+**Bharat Kumar**, BSCS student
+Built as part of the **10Pearls Shine Internship Program** (Data Science track).
 
-[![GitHub](https://img.shields.io/badge/GitHub-BharatKumar292-181717?style=flat&logo=github)](https://github.com/BharatKumar292)
+[![GitHub](https://img.shields.io/badge/GitHub-BharatKumar292-181717?style=flat-square&logo=github)](https://github.com/BharatKumar292)
+[![Live App](https://img.shields.io/badge/Live%20App-Open-10B981?style=flat-square)](https://pearlsaqipredictorbk.streamlit.app)
+
+<div align="center">
+<sub>If this project helped you, a ⭐ on the repo is appreciated.</sub>
+</div>
